@@ -12,7 +12,7 @@ export function processorChainForTarget(targetNodeId: string, nodes: FlowNode[],
   }
 
   const relevantNodes = new Set<string>();
-  
+
   function collect(id: string) {
     if (relevantNodes.has(id)) {
       return;
@@ -42,7 +42,7 @@ export function processorChainForTarget(targetNodeId: string, nodes: FlowNode[],
       .filter((edge) => edge.target === id)
       .map((edge) => edge.source)
       .filter((sourceId) => relevantNodes.has(sourceId));
-    
+
     for (const depId of upstream) {
       if (!graph[depId]) graph[depId] = [];
       graph[depId].push(id);
