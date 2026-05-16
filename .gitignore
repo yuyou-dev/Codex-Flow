@@ -1,0 +1,47 @@
+# OS, editor, and local assistant state
+.DS_Store
+.idea/
+.vscode/
+.cursor/
+.claude/
+.gemini/
+.codex*/
+.agents/
+style-ref/
+
+# Environment and credentials
+.env
+.env.*
+!.env.example
+
+# Runtime outputs, local credentials, and verification artifacts
+.runtime/
+.runtime-private/
+logs/
+test-results/
+.tmp-*/
+dreamina-login-qr.png
+artifacts/
+.playwright-cli/
+
+# Dependencies and build outputs
+node_modules/
+dist/
+coverage/
+build/
+__pycache__/
+
+# Internal SVT Harness process assets, excluded from the OSS node system
+AGENTS.md
+.harness/
+harness/
+harness.config.json
+scripts/harness_run.mjs
+docs/harness-handbook.md
+docs/dev-run-lifecycle.md
+docs/role-system.md
+docs/human-guide.md
+
+# Generated documentation workspaces, not public node-system source
+docs/comic-project-intro/
+docs/illustrated-readme/
