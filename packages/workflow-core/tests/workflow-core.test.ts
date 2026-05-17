@@ -26,6 +26,21 @@ const definitions: Record<string, NodeDefinition> = {
     constraints: {},
     warnings: [],
   },
+  input_image: {
+    name: "input_image",
+    title: "Input: Image",
+    category: "input",
+    description: "Image input.",
+    inputs: [],
+    outputs: [{ id: "image", label: "Image", type: "image" }],
+    params: [],
+    defaults: {},
+    outputMode: "image",
+    wrapperAvailable: false,
+    rawCliAvailable: false,
+    constraints: {},
+    warnings: [],
+  },
   text2image: {
     name: "text2image",
     title: "Text to Image",
@@ -117,6 +132,45 @@ describe("workflow-core", () => {
     }
 
     expect(imported.workflow.nodes.map((node) => node.data.nodeType)).toEqual(["input_text", "text2image", "output_image"]);
+  });
+
+  it("imports legacy files by skipping invalid and extra single-input edges", () => {
+    const imported = prepareWorkflowDocumentImport(
+      {
+        schema: WORKFLOW_SCHEMA,
+        version: 1,
+        meta: {
+          id: "legacy-invalid-edges",
+          title: "Legacy Invalid Edges",
+          requirements: { nodeTypes: ["input_text", "input_image", "text2image"] },
+        },
+        nodes: [
+          { id: "prompt_a", nodeType: "input_text", position: { x: 0, y: 0 }, params: {}, values: { text: "A" } },
+          { id: "prompt_b", nodeType: "input_text", position: { x: 0, y: 120 }, params: {}, values: { text: "B" } },
+          { id: "image_a", nodeType: "input_image", position: { x: 0, y: 240 }, params: {}, values: {} },
+          { id: "generator", nodeType: "text2image", position: { x: 360, y: 0 }, params: {}, values: {} },
+        ],
+        edges: [
+          { id: "valid_prompt", source: "prompt_a", sourceHandle: "text", target: "generator", targetHandle: "prompt" },
+          { id: "bad_type", source: "image_a", sourceHandle: "image", target: "generator", targetHandle: "prompt" },
+          { id: "extra_prompt", source: "prompt_b", sourceHandle: "text", target: "generator", targetHandle: "prompt" },
+        ],
+      },
+      definitions,
+      status,
+    );
+
+    expect(imported.ok).toBe(true);
+    if (!imported.ok) {
+      return;
+    }
+    expect(imported.workflow.edges.map((edge) => edge.id)).toEqual(["valid_prompt"]);
+    expect(imported.workflow.warnings).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("Skipped workflow edge bad_type"),
+        expect.stringContaining("Skipped workflow edge extra_prompt"),
+      ]),
+    );
   });
 
   it("rejects the legacy workflow schema", () => {

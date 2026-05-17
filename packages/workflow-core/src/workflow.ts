@@ -49,6 +49,17 @@ function safeStringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
+function addIncomingEdge(map: Map<string, WorkflowEdge[]>, edge: WorkflowEdge) {
+  const key = `${edge.target}:${edge.targetHandle ?? ""}`;
+  const items = map.get(key) ?? [];
+  items.push(edge);
+  map.set(key, items);
+}
+
+function skippedEdgeWarning(edge: WorkflowEdge, reason: string): string {
+  return `Skipped workflow edge ${edge.id}: ${reason}`;
+}
+
 function normalizeViewport(value: unknown): WorkflowViewport {
   if (!isRecord(value)) {
     return { x: 0, y: 0, zoom: 1 };
@@ -403,13 +414,14 @@ export function sanitizeImportedWorkflow(document: unknown, definitions: Record<
       label: typeof edge.label === "string" ? edge.label : undefined,
     }));
 
+  const validWorkflowEdges: WorkflowEdge[] = [];
   workflowEdges.forEach((edge) => {
     if (!edge.source || !nodesById.has(edge.source)) {
-      errors.push(`Workflow edge ${edge.id} references unknown source node.`);
+      warnings.push(skippedEdgeWarning(edge, "source node is unavailable."));
       return;
     }
     if (!edge.target || !nodesById.has(edge.target)) {
-      errors.push(`Workflow edge ${edge.id} references unknown target node.`);
+      warnings.push(skippedEdgeWarning(edge, "target node is unavailable."));
       return;
     }
     const sourceNode = nodesById.get(edge.source)!;
@@ -419,26 +431,24 @@ export function sanitizeImportedWorkflow(document: unknown, definitions: Record<
     const sourceOutput = sourceDef?.outputs.find((output) => output.id === edge.sourceHandle);
     const targetInput = targetDef?.inputs.find((input) => input.id === edge.targetHandle);
     if (!sourceOutput) {
-      errors.push(`Workflow edge ${edge.id} references invalid source handle ${String(edge.sourceHandle)}.`);
+      warnings.push(skippedEdgeWarning(edge, `source handle ${String(edge.sourceHandle)} is invalid.`));
       return;
     }
     if (!targetInput) {
-      errors.push(`Workflow edge ${edge.id} references invalid target handle ${String(edge.targetHandle)}.`);
+      warnings.push(skippedEdgeWarning(edge, `target handle ${String(edge.targetHandle)} is invalid.`));
       return;
     }
     if (sourceOutput.type !== targetInput.type) {
-      errors.push(`Workflow edge ${edge.id} connects incompatible data types.`);
+      warnings.push(skippedEdgeWarning(edge, `source type ${sourceOutput.type} does not match target type ${targetInput.type}.`));
+      return;
     }
+    validWorkflowEdges.push(edge);
   });
 
   const incomingByHandle = new Map<string, WorkflowEdge[]>();
-  workflowEdges.forEach((edge) => {
-    const key = `${edge.target}:${edge.targetHandle ?? ""}`;
-    const items = incomingByHandle.get(key) ?? [];
-    items.push(edge);
-    incomingByHandle.set(key, items);
-  });
+  validWorkflowEdges.forEach((edge) => addIncomingEdge(incomingByHandle, edge));
 
+  const skippedEdgeIds = new Set<string>();
   incomingByHandle.forEach((incomingEdges, key) => {
     const [targetId, targetHandle] = key.split(":");
     const targetNode = nodesById.get(targetId);
@@ -448,7 +458,10 @@ export function sanitizeImportedWorkflow(document: unknown, definitions: Record<
       return;
     }
     if (!input.multiple && incomingEdges.length > 1) {
-      errors.push(`Input ${targetHandle} on node ${targetId} does not accept multiple connections.`);
+      incomingEdges.slice(1).forEach((edge) => {
+        skippedEdgeIds.add(edge.id);
+        warnings.push(skippedEdgeWarning(edge, `input ${targetHandle} on node ${targetId} does not accept multiple connections.`));
+      });
       return;
     }
     if (input.multiple && incomingEdges.length > 1) {
@@ -464,12 +477,16 @@ export function sanitizeImportedWorkflow(document: unknown, definitions: Record<
     }
   });
 
+  const importableWorkflowEdges = validWorkflowEdges.filter((edge) => !skippedEdgeIds.has(edge.id));
+  const importableIncomingByHandle = new Map<string, WorkflowEdge[]>();
+  importableWorkflowEdges.forEach((edge) => addIncomingEdge(importableIncomingByHandle, edge));
+
   workflowNodes.forEach((node) => {
     if (node.nodeType !== "multiframe2video") {
       return;
     }
-    const imageEdges = incomingByHandle.get(`${node.id}:images`) ?? [];
-    const transitionEdges = incomingByHandle.get(`${node.id}:transition_prompt`) ?? [];
+    const imageEdges = importableIncomingByHandle.get(`${node.id}:images`) ?? [];
+    const transitionEdges = importableIncomingByHandle.get(`${node.id}:transition_prompt`) ?? [];
     const transitionDurations = Array.isArray(node.params.transition_duration)
       ? node.params.transition_duration.filter((value) => typeof value === "number")
       : [];
@@ -529,7 +546,7 @@ export function sanitizeImportedWorkflow(document: unknown, definitions: Record<
     viewport,
     groups,
     nodes: normalized.nodes,
-    edges: workflowEdges.map((edge) => ({
+    edges: importableWorkflowEdges.map((edge) => ({
       id: edge.id,
       source: edge.source,
       sourceHandle: edge.sourceHandle,

@@ -44,4 +44,6 @@ docs/human-guide.md
 
 # Generated documentation workspaces, not public node-system source
 docs/comic-project-intro/
-docs/illustrated-readme/
+docs/illustrated-readme/*
+!docs/illustrated-readme/2026-05-17-workflow-studio-screenshots/
+!docs/illustrated-readme/2026-05-17-workflow-studio-screenshots/**

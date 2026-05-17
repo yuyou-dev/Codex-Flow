@@ -6,6 +6,7 @@ import {
   Controls,
   type Connection,
   type Edge,
+  type IsValidConnection,
   ReactFlow,
   ReactFlowProvider,
   useEdgesState,
@@ -36,6 +37,7 @@ import {
 import type {
   AdapterLoginSession,
   AdapterStatus,
+  NodeDefinition,
   NodeExecution,
   NodeCatalogResponse,
   WorkflowCanvasEdge,
@@ -50,6 +52,39 @@ const nodeTypes = {
 };
 
 const EDGE_STYLE = { strokeWidth: 2.5, stroke: "#000" } as const;
+
+function connectionIssue(
+  connection: Connection | WorkflowCanvasEdge,
+  nodes: WorkflowCanvasNode[],
+  edges: WorkflowCanvasEdge[],
+  definitions: Record<string, NodeDefinition>,
+): string | null {
+  if (!connection.source || !connection.target || !connection.sourceHandle || !connection.targetHandle) {
+    return "Connection is incomplete.";
+  }
+  if (connection.source === connection.target) {
+    return "A node cannot connect to itself.";
+  }
+
+  const sourceNode = nodes.find((node) => node.id === connection.source);
+  const targetNode = nodes.find((node) => node.id === connection.target);
+  const sourceDef = sourceNode ? definitions[sourceNode.data.nodeType] : undefined;
+  const targetDef = targetNode ? definitions[targetNode.data.nodeType] : undefined;
+  const sourceOutput = sourceDef?.outputs.find((output) => output.id === connection.sourceHandle);
+  const targetInput = targetDef?.inputs.find((input) => input.id === connection.targetHandle);
+
+  if (!sourceOutput || !targetInput) {
+    return "This connection does not match the selected node handles.";
+  }
+  if (sourceOutput.type !== targetInput.type) {
+    return `${sourceOutput.label} cannot connect to ${targetInput.label}; ${targetInput.label} expects ${targetInput.type} data.`;
+  }
+  if (!targetInput.multiple && edges.some((edge) => edge.target === connection.target && edge.targetHandle === connection.targetHandle)) {
+    return `${targetInput.label} already has an input connection. Remove the existing edge first.`;
+  }
+
+  return null;
+}
 
 type PaletteSectionProps = {
   title: string;
@@ -396,9 +431,23 @@ function WorkflowStudioInner() {
     systemStatus.pendingResumeAction,
   ]);
 
+  const getConnectionIssue = useCallback((connection: Connection | WorkflowCanvasEdge) => (
+    connectionIssue(connection, nodes, edges, definitions)
+  ), [definitions, edges, nodes]);
+
+  const isValidConnection = useCallback<IsValidConnection<WorkflowCanvasEdge>>((connection) => (
+    getConnectionIssue(connection) === null
+  ), [getConnectionIssue]);
+
   const onConnect = useCallback((connection: Connection) => {
+    const issue = getConnectionIssue(connection);
+    if (issue) {
+      reportGlobalError(issue);
+      return;
+    }
+    setGlobalError("");
     setEdges((currentEdges) => addEdge({ ...connection, type: "default", style: EDGE_STYLE } as Edge, currentEdges));
-  }, [setEdges]);
+  }, [getConnectionIssue, reportGlobalError, setEdges]);
 
   const addNode = useCallback((nodeType: string) => {
     const definition = definitions[nodeType];
@@ -653,6 +702,7 @@ function WorkflowStudioInner() {
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onConnect={onConnect}
+              isValidConnection={isValidConnection}
               fitView
               minZoom={0.2}
               defaultEdgeOptions={{ type: "default", style: EDGE_STYLE }}

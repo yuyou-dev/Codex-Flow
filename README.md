@@ -6,27 +6,43 @@
 
 Workflow Studio OSS 是一个本地优先的工作流工作台。它把命令行里的图片/视频生成能力拆成可视化节点，让你在浏览器里编辑、连接、导入、导出和运行 workflow，同时保留清晰的 schema、API 边界和 CLI 适配层。
 
-这个仓库不是通用云端流程平台，而是一个适合研究和改造的最小完整链路：前端画布、最小 HTTP API、Codex 图片节点、Dreamina 视频节点、登录恢复、任务轮询、workflow 文件格式和本地验证脚本都在同一个 monorepo 里。
+它不是通用云端流程平台，而是一个适合研究和改造的最小完整链路：前端画布、最小 HTTP API、Codex 图片节点、Dreamina 视频节点、登录恢复、任务轮询、workflow 文件格式和本地验证脚本都在同一个 monorepo 里。
 
-## 它解决什么问题
+![Workflow Studio OSS 真实工作台截图，展示左侧节点面板、顶部导入导出工具条和 starter workflow 画布](docs/readme-assets/screenshot-starter-canvas.png)
 
-- 把 Codex CLI `gpt-image-2` 图片生成封装成 `text2image`、`image2image`、`image_upscale` 节点。
-- 保留 Dreamina CLI Seedance 视频生成能力，覆盖 `text2video`、`image2video`、`frames2video`、`multiframe2video`、`multimodal2video`。
-- 让浏览器画布负责 workflow 编辑、节点连接、单节点运行、整链运行、导入导出和结果回写。
-- 使用 `workflow.document/v1alpha1` 保存作者态 workflow，避免把运行结果、日志、凭据或临时产物写进 workflow 文件。
-- 在 Dreamina 视频节点需要登录时使用 OAuth Device Flow，并在登录完成后恢复被阻塞的操作。
+## 30 秒看懂
 
-## 能力速览
+| 维度 | 说明 |
+| --- | --- |
+| 它是什么 | 一个本地浏览器工作台，把文本、图片、视频生成节点接成可运行 workflow。 |
+| 它不是什么 | 不是云端托管平台，不包含远程账号托管、部署控制台或多人协作后端。 |
+| 图片能力 | `text2image`、`image2image`、`image_upscale` 走本地 Codex CLI，并固定使用 `gpt-image-2`。 |
+| 视频能力 | `text2video`、`image2video`、`frames2video`、`multiframe2video`、`multimodal2video` 走本地 Dreamina CLI / Seedance。 |
+| 文件格式 | `.workflow.json` 保存作者态 workflow，不保存运行结果、日志、凭据或临时产物。 |
+| 适合谁 | 想研究本地生成链路、可视化节点编排、CLI 适配层和 workflow schema 的开发者。 |
+
+## 真实界面导览
+
+真实工作台由三块组成：左侧节点与账户状态、顶部 workflow 操作、中央 React Flow 画布。左侧面板按 Inputs、Processors、Outputs 分组；顶部提供 `Upload Workflow`、`Export`、`Layout`、`Reset Starter`；画布中的节点卡同时承担参数编辑、连接端口、运行按钮和结果预览。
+
+节点卡不是静态图块。它会根据节点类型显示输入/输出 handle、参数控件、素材上传、媒体预览、`Run Node` 和 `Run Chain`。图片和视频预览按真实内容比例展示，避免裁切生成结果。
+
+![Workflow Studio OSS 节点卡截图，展示 Story Video 节点的多输入、参数、输出端口和运行按钮](docs/readme-assets/screenshot-node-card.png)
+
+导入示例 workflow 后，画布会展开更复杂的分支与多输入链路。下面这张截图来自 `resources/workflows/three-image-branching.workflow.json`：三个文本种子先生成三张图片，再进入图片合并、放大和多帧视频链路。
+
+![Workflow Studio OSS 导入示例 workflow 后的画布截图，展示多节点分支、合并节点、视频节点和输出预览节点](docs/readme-assets/screenshot-imported-workflow.png)
+
+## 核心能力
 
 ![Workflow Studio OSS 能力看板插画，展示 Codex 图片节点、Dreamina 视频节点、workflow 导入导出、登录恢复和本地 runtime 回写](docs/readme-assets/highlights.png)
 
-如果你只想快速判断项目价值，先看这几件事：
-
-- `apps/studio-web` 提供 React 19 + Vite 6 + `@xyflow/react` 画布工作台。
-- `apps/studio-api` 提供 Express API，默认监听 `127.0.0.1:3100`。
-- `packages/dreamina-adapter` 把 Codex CLI 图片生成和 Dreamina CLI 视频生成包装成统一节点定义与运行接口。
-- `packages/workflow-core` 定义 workflow schema、节点/边类型、导入导出、兼容性检查、多输入顺序和 pending flow 恢复逻辑。
-- `resources/workflows/` 提供可导入的示例 workflow，用来验证分支、多输入和视频链路。
+- 可视化编排：用浏览器画布连接输入节点、处理节点和输出展示节点。
+- 单节点运行：在节点卡上直接运行当前节点，适合调试参数和素材。
+- 整链运行：从目标节点向上解析 processor chain，批量执行上游节点。
+- 导入导出：用 `workflow.document/v1alpha1` 保存作者态 workflow，便于 diff、迁移和示例复用。
+- 登录恢复：视频链路需要 Dreamina 登录时，前端会引导 OAuth Device Flow，并在登录完成后恢复被阻塞的操作。
+- 本地 runtime：上传素材、生成产物和运行日志留在本地 `.runtime/`、`.runtime-private/`、`logs/` 边界内。
 
 ## 仓库结构
 
@@ -34,10 +50,21 @@ Workflow Studio OSS 是一个本地优先的工作流工作台。它把命令行
 
 仓库按职责分成四层：
 
-- `apps/studio-web`：浏览器工作台，包含节点面板、React Flow 画布、系统状态卡、导入导出、自动布局、运行按钮和结果展示。
-- `apps/studio-api`：本地 HTTP 边界，处理能力发现、登录、上传、校验、单节点运行、整链运行和任务查询。
+- `apps/studio-web`：React 19 + Vite 6 + `@xyflow/react` 画布工作台，包含节点面板、系统状态卡、导入导出、自动布局、运行按钮和结果展示。
+- `apps/studio-api`：Express API，默认监听 `127.0.0.1:3100`，处理能力发现、登录、上传、校验、单节点运行、整链运行和任务查询。
 - `packages/dreamina-adapter`：CLI 适配层，负责 Codex 图片节点、Dreamina 视频节点、登录会话、命令校验、任务查询和产物收集。
-- `packages/workflow-core`：workflow 语义层，负责 `workflow.document/v1alpha1`、starter workflow、schema 兼容性、多输入边顺序和 pending flow。
+- `packages/workflow-core`：workflow 语义层，负责 schema、starter workflow、导入导出、兼容性检查、多输入顺序和 pending flow。
+
+```text
+apps/
+  studio-web/        # 浏览器工作台
+  studio-api/        # 本地 HTTP API
+packages/
+  dreamina-adapter/  # Codex / Dreamina CLI 适配
+  workflow-core/     # workflow schema、图解析与导入导出
+resources/
+  workflows/         # 可导入示例 workflow
+```
 
 关键接口集中在 API 层：
 
@@ -149,16 +176,17 @@ npm run dev
 npm run dev:lan
 ```
 
-## 第一次操作
+## 第一次跑通
 
 1. 打开 `http://127.0.0.1:3000`
-2. 查看 starter canvas
-3. 修改 prompt 或从 `resources/workflows/` 导入示例 workflow
+2. 查看 starter canvas：`Prompt Source -> Primary Generation -> Image Preview`
+3. 修改 prompt，或从 `resources/workflows/` 导入示例 workflow
 4. 运行图片节点前确认 `codex login` 已完成
 5. 运行视频节点前查看左侧账户状态卡
 6. 如果视频节点要求登录，按 OAuth Device Flow 提示完成授权
 7. 点击节点上的 `Run Node`，或点击链路上的 `Run Chain`
 8. 等待输出节点接收生成结果
+9. 点击 `Export` 保存 `.workflow.json`，需要恢复时用 `Upload Workflow` 导入
 
 ## 验证与开发脚本
 

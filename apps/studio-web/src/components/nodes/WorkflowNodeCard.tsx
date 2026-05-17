@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CompositionEvent, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Handle, Position } from "@xyflow/react";
 import { Film, Image as ImageIcon, Mic, Play, RefreshCw, Settings, Type, Upload, X } from "lucide-react";
@@ -6,6 +6,13 @@ import { DATA_TYPE_COLORS, STATUS_COLORS } from "../../config/workflowNodes";
 import { useWorkflowStudioContext } from "../../context/WorkflowStudioContext";
 import { resolveNodeParamRules } from "../../lib/paramRules";
 import type { Artifact, NodeDefinition, NodeParamDefinition, WorkflowAssetRef, WorkflowCanvasNodeData } from "../../types";
+
+const MEDIA_PREVIEW_MAX_WIDTH = 360;
+const MEDIA_PREVIEW_MAX_HEIGHT = 300;
+const MEDIA_PREVIEW_FALLBACK_WIDTH = 260;
+const MEDIA_PREVIEW_FALLBACK_HEIGHT = 168;
+const MEDIA_THUMB_MAX_WIDTH = 128;
+const MEDIA_THUMB_MAX_HEIGHT = 92;
 
 const iconMap = {
   image: ImageIcon,
@@ -41,6 +48,71 @@ function normalizeEditorValue(param: NodeParamDefinition, value: string): unknow
   return value;
 }
 
+function CompositionSafeTextField({
+  value,
+  onValueChange,
+  className,
+  disabled,
+  placeholder,
+  multiline = false,
+}: {
+  value: string;
+  onValueChange: (value: string) => void;
+  className: string;
+  disabled?: boolean;
+  placeholder?: string;
+  multiline?: boolean;
+}) {
+  const [draft, setDraft] = useState(value);
+  const isComposingRef = useRef(false);
+
+  useEffect(() => {
+    if (!isComposingRef.current) {
+      setDraft(value);
+    }
+  }, [value]);
+
+  const handleChange = (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    const nextValue = event.currentTarget.value;
+    setDraft(nextValue);
+    if (!isComposingRef.current) {
+      onValueChange(nextValue);
+    }
+  };
+
+  const handleCompositionStart = () => {
+    isComposingRef.current = true;
+  };
+
+  const handleCompositionEnd = (event: CompositionEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    isComposingRef.current = false;
+    const nextValue = event.currentTarget.value;
+    setDraft(nextValue);
+    onValueChange(nextValue);
+  };
+
+  const handleBlur = () => {
+    if (!isComposingRef.current) {
+      onValueChange(draft);
+    }
+  };
+
+  const sharedProps = {
+    value: draft,
+    disabled,
+    placeholder,
+    onChange: handleChange,
+    onCompositionStart: handleCompositionStart,
+    onCompositionEnd: handleCompositionEnd,
+    onBlur: handleBlur,
+    className: `${className} nodrag nowheel`,
+  };
+
+  return multiline
+    ? <textarea {...sharedProps} />
+    : <input type="text" {...sharedProps} />;
+}
+
 function headerClass(definition: NodeDefinition): string {
   if (definition.category === "processor") {
     return "bg-[#1fe0f2] text-black";
@@ -62,6 +134,82 @@ type NodePreview =
   | { kind: "image" | "video" | "audio"; artifact: Artifact }
   | { kind: "assetRef"; assetRef: WorkflowAssetRef };
 
+type NaturalMediaSize = {
+  width: number;
+  height: number;
+};
+
+function naturalSizeFromArtifact(artifact: Artifact): NaturalMediaSize | null {
+  return typeof artifact.width === "number" && artifact.width > 0 && typeof artifact.height === "number" && artifact.height > 0
+    ? { width: artifact.width, height: artifact.height }
+    : null;
+}
+
+function constrainedMediaSize(size: NaturalMediaSize | null, compact = false): CSSProperties {
+  const maxWidth = compact ? MEDIA_THUMB_MAX_WIDTH : MEDIA_PREVIEW_MAX_WIDTH;
+  const maxHeight = compact ? MEDIA_THUMB_MAX_HEIGHT : MEDIA_PREVIEW_MAX_HEIGHT;
+
+  if (!size) {
+    return compact
+      ? { maxWidth, maxHeight }
+      : { width: MEDIA_PREVIEW_FALLBACK_WIDTH, minHeight: MEDIA_PREVIEW_FALLBACK_HEIGHT, maxWidth, maxHeight };
+  }
+
+  const ratio = size.width / size.height;
+  if (!Number.isFinite(ratio) || ratio <= 0) {
+    return compact
+      ? { maxWidth, maxHeight }
+      : { width: MEDIA_PREVIEW_FALLBACK_WIDTH, minHeight: MEDIA_PREVIEW_FALLBACK_HEIGHT, maxWidth, maxHeight };
+  }
+
+  let width = Math.min(size.width, maxWidth);
+  let height = width / ratio;
+  if (height > maxHeight) {
+    height = maxHeight;
+    width = height * ratio;
+  }
+
+  return {
+    width: Math.round(width),
+    height: Math.round(height),
+    maxWidth,
+    maxHeight,
+  };
+}
+
+function ImageSurface({
+  artifact,
+  compact = false,
+}: {
+  artifact: Artifact;
+  compact?: boolean;
+}) {
+  const [naturalSize, setNaturalSize] = useState<NaturalMediaSize | null>(() => naturalSizeFromArtifact(artifact));
+
+  useEffect(() => {
+    setNaturalSize(naturalSizeFromArtifact(artifact));
+  }, [artifact]);
+
+  return (
+    <div
+      className={`relative flex items-center justify-center overflow-hidden rounded-md border-[1.5px] border-black bg-white ${compact ? "p-1" : ""}`}
+      style={constrainedMediaSize(naturalSize, compact)}
+    >
+      <img
+        src={artifact.previewUrl}
+        alt={artifact.filename}
+        className="block max-h-full max-w-full object-contain"
+        onLoad={(event) => {
+          const image = event.currentTarget;
+          if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+            setNaturalSize({ width: image.naturalWidth, height: image.naturalHeight });
+          }
+        }}
+      />
+    </div>
+  );
+}
+
 function VideoSurface({
   artifact,
   onOpen,
@@ -71,15 +219,24 @@ function VideoSurface({
   onOpen?: (artifact: Artifact) => void;
   compact?: boolean;
 }) {
-  const containerClassName = compact ? "relative h-full w-full overflow-hidden" : "relative w-full h-[104px] overflow-hidden rounded-md border-[1.5px] border-black bg-black";
+  const [naturalSize, setNaturalSize] = useState<NaturalMediaSize | null>(() => naturalSizeFromArtifact(artifact));
+  const containerClassName = compact
+    ? "relative flex items-center justify-center overflow-hidden rounded-md bg-black p-1"
+    : "relative flex items-center justify-center overflow-hidden rounded-md border-[1.5px] border-black bg-black";
   const body = (
-    <div className={containerClassName}>
+    <div className={containerClassName} style={constrainedMediaSize(naturalSize, compact)}>
       <video
         src={artifact.previewUrl}
-        className="h-full w-full object-cover opacity-95"
+        className="block max-h-full max-w-full object-contain opacity-95"
         muted
         playsInline
         preload="metadata"
+        onLoadedMetadata={(event) => {
+          const video = event.currentTarget;
+          if (video.videoWidth > 0 && video.videoHeight > 0) {
+            setNaturalSize({ width: video.videoWidth, height: video.videoHeight });
+          }
+        }}
       />
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent" />
       <div className={`pointer-events-none absolute ${compact ? "bottom-1.5 right-1.5 h-6 w-6" : "bottom-2 right-2 h-8 w-8"} flex items-center justify-center rounded-full border-[1.5px] border-black bg-white/95 shadow-[1px_1px_0px_0px_rgba(0,0,0,1)]`}>
@@ -199,7 +356,7 @@ function renderMedia(preview: NodePreview | null, options: { onOpenVideo?: (arti
     );
   }
   if (preview.kind === "image") {
-    return <img src={preview.artifact.previewUrl} alt={preview.artifact.filename} className="w-full h-[104px] object-cover border-[1.5px] border-black rounded-md" />;
+    return <ImageSurface artifact={preview.artifact} />;
   }
   if (preview.kind === "video") {
     return <VideoSurface artifact={preview.artifact} onOpen={options.onOpenVideo} />;
@@ -252,13 +409,7 @@ export function WorkflowNodeCard({ id, data }: { id: string; data: WorkflowCanva
     definition.category === "processor"
       ? Settings
       : iconMap[(definition.name.replace("input_", "").replace("output_", "") as keyof typeof iconMap) || "text"];
-  const activeWarning = paramRuleView.warning ?? definition.warnings[0];
   const openVideoPreview = (artifact: Artifact) => setLightboxArtifact(artifact);
-  const logTitle = execution.health?.logFile
-    ? context.runtimeStatus?.logDirectory
-      ? `${context.runtimeStatus.logDirectory}/${execution.health.logFile}`
-      : execution.health.logFile
-    : undefined;
   const isNodeLocked = execution.status === "validating" || execution.status === "running" || execution.status === "querying";
   const busyBorderColor = execution.status === "validating"
     ? "#ffb100"
@@ -271,7 +422,7 @@ export function WorkflowNodeCard({ id, data }: { id: string; data: WorkflowCanva
   return (
     <>
       <div
-        className={`workflow-node-shell w-[260px] min-h-[316px] bg-[#fbfbf8] border-[2.5px] border-black rounded-[18px] shadow-[2px_3px_0px_0px_rgba(0,0,0,1)] flex flex-col overflow-visible ${isNodeLocked ? "workflow-node-shell--busy" : ""}`}
+        className={`workflow-node-shell w-fit min-w-[260px] max-w-[420px] min-h-[316px] bg-[#fbfbf8] border-[2.5px] border-black rounded-[18px] shadow-[2px_3px_0px_0px_rgba(0,0,0,1)] flex flex-col overflow-visible ${isNodeLocked ? "workflow-node-shell--busy" : ""}`}
         style={isNodeLocked ? ({ "--workflow-node-breathe-color": busyBorderColor } as CSSProperties) : undefined}
       >
         <div className={`px-3 py-2 border-b-[2.5px] border-black flex justify-between items-center rounded-t-[15px] ${headerClass(definition)}`}>
@@ -295,7 +446,6 @@ export function WorkflowNodeCard({ id, data }: { id: string; data: WorkflowCanva
               <span className={`text-[8px] font-black border-[1.5px] border-black px-2 py-0.5 rounded-full uppercase tracking-[0.18em] bg-white ${STATUS_COLORS[execution.status]}`}>
                 {execution.status}
               </span>
-              {execution.submitId ? <span className="text-[8px] font-bold uppercase tracking-[0.16em] text-gray-500">run:{execution.submitId.slice(0, 8)}</span> : null}
             </div>
 
             {data.note ? <div className="text-[9px] font-bold leading-4 text-gray-500">{data.note}</div> : null}
@@ -356,21 +506,29 @@ export function WorkflowNodeCard({ id, data }: { id: string; data: WorkflowCanva
                           Enabled
                         </label>
                       ) : param.multiple ? (
-                        <textarea
+                        <CompositionSafeTextField
                           value={fieldValue(param, currentValue)}
                           disabled={isNodeLocked}
-                          onChange={(event) => context.updateNodeParams(id, param.key, normalizeEditorValue(param, event.target.value))}
+                          onValueChange={(value) => context.updateNodeParams(id, param.key, normalizeEditorValue(param, value))}
                           className="w-full min-h-20 text-[10px] p-1.5 border-[1.5px] border-black rounded-md bg-white font-medium outline-none resize-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500"
                           placeholder="One item per line"
+                          multiline
                         />
-                      ) : (
+                      ) : param.type === "number" ? (
                         <input
-                          type={param.type === "number" ? "number" : "text"}
+                          type="number"
                           value={fieldValue(param, currentValue)}
                           min={paramState.min ?? param.min}
                           max={paramState.max ?? param.max}
                           disabled={isNodeLocked}
                           onChange={(event) => context.updateNodeParams(id, param.key, normalizeEditorValue(param, event.target.value))}
+                          className="nodrag nowheel w-full text-[10px] p-1.5 border-[1.5px] border-black rounded-md bg-white font-bold outline-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500"
+                        />
+                      ) : (
+                        <CompositionSafeTextField
+                          value={fieldValue(param, currentValue)}
+                          disabled={isNodeLocked}
+                          onValueChange={(value) => context.updateNodeParams(id, param.key, normalizeEditorValue(param, value))}
                           className="w-full text-[10px] p-1.5 border-[1.5px] border-black rounded-md bg-white font-bold outline-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500"
                         />
                       )}
@@ -400,12 +558,13 @@ export function WorkflowNodeCard({ id, data }: { id: string; data: WorkflowCanva
             {definition.category === "input" ? (
               <div className="mt-0.5 flex flex-col gap-2">
                 {definition.name === "input_text" ? (
-                  <textarea
+                  <CompositionSafeTextField
                     placeholder="Enter text here..."
                     value={String(data.values.text ?? "")}
                     disabled={isNodeLocked}
-                    onChange={(event) => context.updateNodeValues(id, { text: event.target.value })}
+                    onValueChange={(value) => context.updateNodeValues(id, { text: value })}
                     className="w-full h-[104px] text-[10px] p-2 border-[1.5px] border-black rounded-md bg-white font-medium outline-none resize-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500"
+                    multiline
                   />
                 ) : (
                   <>
@@ -438,12 +597,6 @@ export function WorkflowNodeCard({ id, data }: { id: string; data: WorkflowCanva
 
             {definition.category === "output" ? <div className="mt-0.5">{renderMedia(preview, { onOpenVideo: openVideoPreview })}</div> : null}
 
-            {definition.category === "processor" && activeWarning ? (
-              <div className="text-[9px] font-bold leading-4 text-gray-500">
-                {activeWarning}
-              </div>
-            ) : null}
-
             {definition.category === "processor" && execution.artifacts?.length ? (
               <div className="mt-0.5">
                 <div className="mb-1 flex items-center justify-between text-[8px] font-black uppercase tracking-[0.18em] text-gray-500">
@@ -451,7 +604,7 @@ export function WorkflowNodeCard({ id, data }: { id: string; data: WorkflowCanva
                   {execution.artifacts.length > 1 && <span className="opacity-60">{execution.artifacts.length} variants</span>}
                 </div>
                 {execution.artifacts.length > 1 ? (
-                  <div className="grid grid-cols-2 gap-1 mb-1">
+                  <div className="grid grid-cols-2 gap-1.5 mb-1">
                     {execution.artifacts.map((artifact, index) => {
                       const isSelected = data.values.selectedArtifactId ? data.values.selectedArtifactId === artifact.assetId : index === 0;
                       return (
@@ -460,10 +613,10 @@ export function WorkflowNodeCard({ id, data }: { id: string; data: WorkflowCanva
                           type="button"
                           disabled={isNodeLocked}
                           onClick={() => context.updateNodeValues(id, { selectedArtifactId: artifact.assetId })}
-                          className={`relative aspect-square overflow-hidden rounded-md border-[2px] transition-all hover:scale-[1.02] disabled:cursor-not-allowed disabled:hover:scale-100 ${isSelected ? "border-[#dcff39] shadow-[0_0_0_2px_#000]" : "border-black opacity-70 hover:opacity-100"}`}
+                          className={`relative flex min-h-[84px] items-center justify-center overflow-hidden rounded-md border-[2px] bg-white transition-all hover:scale-[1.02] disabled:cursor-not-allowed disabled:hover:scale-100 ${isSelected ? "border-[#dcff39] shadow-[0_0_0_2px_#000]" : "border-black opacity-70 hover:opacity-100"}`}
                         >
                           {artifact.kind === "image" ? (
-                            <img src={artifact.previewUrl} alt={artifact.filename} className="w-full h-full object-cover" />
+                            <ImageSurface artifact={artifact} compact />
                           ) : artifact.kind === "video" ? (
                             <VideoSurface artifact={artifact} compact />
                           ) : null}
@@ -480,17 +633,10 @@ export function WorkflowNodeCard({ id, data }: { id: string; data: WorkflowCanva
 
             {execution.error ? <div className="border-[1.5px] border-[#ff8d4d] rounded-xl bg-[#fff1e5] px-3 py-2 text-[9px] font-bold leading-4 text-[#cf5c00]">{execution.error}</div> : null}
 
-            {execution.health ? (
+            {execution.status === "querying" ? (
               <div className="flex flex-col gap-0.5 text-[8px] font-bold leading-4 text-gray-500">
-                {execution.status === "querying" ? <div>Task is still processing. Auto-refresh is active.</div> : null}
-                {typeof execution.health.submitAttempts === "number" ? <div>Submit Attempts: {execution.health.submitAttempts}</div> : null}
-                {typeof execution.health.queryAttempts === "number" ? <div>Query Attempts: {execution.health.queryAttempts}</div> : null}
-                {execution.health.pendingReason ? <div>Health: {execution.health.pendingReason}</div> : null}
-                {execution.health.logFile ? (
-                  <div className="truncate" title={logTitle}>
-                    Log: {execution.health.logFile}
-                  </div>
-                ) : null}
+                <div>Task is still processing. Auto-refresh is active.</div>
+                {execution.health?.pendingReason ? <div>Result refresh is retrying.</div> : null}
               </div>
             ) : null}
           </div>

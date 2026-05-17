@@ -1,0 +1,79 @@
+{
+  "title": "Workflow Studio OSS",
+  "tagline": "本地可视化 workflow studio：把 Codex CLI 的 gpt-image-2 图片生成和 Dreamina Seedance 视频生成编排成可运行的节点链路。",
+  "language": "zh-CN",
+  "audience": ["first-time visitors", "contributors", "local operators"],
+  "source_files": [
+    "README.md",
+    "docs/technical-overview.md",
+    "docs/workflow-json-format.md",
+    "package.json",
+    "apps/studio-web/src/views/WorkflowStudio.tsx",
+    "apps/studio-web/src/components/nodes/WorkflowNodeCard.tsx",
+    "packages/workflow-core/src/workflow.ts",
+    "resources/workflows/*.workflow.json"
+  ],
+  "visual_strategy": {
+    "generated_assets": "Reuse existing gpt-image-2 illustrated assets from docs/readme-assets.",
+    "screenshots": "Capture real local UI screenshots for concrete walkthrough sections.",
+    "new_imagegen_required": false
+  },
+  "image_slots": [
+    {
+      "name": "hero",
+      "path": "images/hero.png",
+      "root_readme_path": "docs/readme-assets/hero.png",
+      "kind": "existing-gpt-image-2-illustration",
+      "alt": "Workflow Studio OSS 首屏插画，展示浏览器 workflow 画布、Codex CLI 图片节点、Dreamina CLI 视频节点和本地运行产物回写"
+    },
+    {
+      "name": "screenshot-starter-canvas",
+      "path": "images/screenshot-starter-canvas.png",
+      "root_readme_path": "docs/readme-assets/screenshot-starter-canvas.png",
+      "kind": "real-ui-screenshot",
+      "alt": "Workflow Studio OSS 真实工作台截图，展示左侧节点面板、顶部导入导出工具条和 starter workflow 画布"
+    },
+    {
+      "name": "screenshot-node-card",
+      "path": "images/screenshot-node-card.png",
+      "root_readme_path": "docs/readme-assets/screenshot-node-card.png",
+      "kind": "real-ui-screenshot",
+      "alt": "Workflow Studio OSS 节点卡截图，展示 Story Video 节点的多输入、参数、输出端口和运行按钮"
+    },
+    {
+      "name": "screenshot-imported-workflow",
+      "path": "images/screenshot-imported-workflow.png",
+      "root_readme_path": "docs/readme-assets/screenshot-imported-workflow.png",
+      "kind": "real-ui-screenshot",
+      "alt": "Workflow Studio OSS 导入示例 workflow 后的画布截图，展示多节点分支、合并节点、视频节点和输出预览节点"
+    },
+    {
+      "name": "highlights",
+      "path": "images/highlights.png",
+      "root_readme_path": "docs/readme-assets/highlights.png",
+      "kind": "existing-gpt-image-2-illustration",
+      "alt": "Workflow Studio OSS 能力看板插画，展示 Codex 图片节点、Dreamina 视频节点、workflow 导入导出、登录恢复和本地 runtime 回写"
+    },
+    {
+      "name": "architecture",
+      "path": "images/architecture.png",
+      "root_readme_path": "docs/readme-assets/architecture.png",
+      "kind": "existing-gpt-image-2-illustration",
+      "alt": "Workflow Studio OSS 四层结构插画，展示 studio-web、studio-api、dreamina-adapter、workflow-core 的职责边界和调用方向"
+    },
+    {
+      "name": "workflow",
+      "path": "images/workflow.png",
+      "root_readme_path": "docs/readme-assets/workflow.png",
+      "kind": "existing-gpt-image-2-illustration",
+      "alt": "Workflow Studio OSS 运行链路插画，展示画布提交、API 校验、processor chain、Codex/Dreamina CLI 执行、任务轮询和输出节点回写"
+    },
+    {
+      "name": "quick-start",
+      "path": "images/quick-start.png",
+      "root_readme_path": "docs/readme-assets/quick-start.png",
+      "kind": "existing-gpt-image-2-illustration",
+      "alt": "Workflow Studio OSS 快速开始插画，展示 Node.js、Codex CLI、Dreamina CLI、npm install、npm run dev 和本地端口"
+    }
+  ]
+}
